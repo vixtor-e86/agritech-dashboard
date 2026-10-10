@@ -27,28 +27,54 @@
                 <!-- Video Stream Display Area -->
                 <div class="camera-player-wrapper position-relative text-center bg-dark rounded-top overflow-hidden" id="cameraPlayerContainer">
                     <img id="liveStreamFeed" 
-                         src="http://192.168.137.25:8000/video_feed" 
+                         src="" 
                          alt="Live Camera Feed" 
-                         class="img-fluid camera-stream-img"
+                         class="img-fluid camera-stream-img d-none"
                          onerror="handleStreamError(this)" 
                          onload="handleStreamLoaded(this)">
                     
                     <!-- Fallback / Connecting Overlay -->
-                    <div id="streamFallback" class="stream-fallback-overlay p-4 d-none">
-                        <div class="fallback-content text-white">
-                            <i class="fas fa-video-slash fa-3x mb-3 text-warning"></i>
-                            <h4>Live Stream Disconnected</h4>
-                            <p class="text-white-50 small mb-3">
-                                Unable to reach the Raspberry Pi camera feed at <br>
-                                <code class="text-success bg-black px-2 py-1 rounded" id="displayStreamUrl">http://192.168.137.25:8000/video_feed</code>
-                            </p>
-                            <div class="d-flex justify-content-center gap-2 flex-wrap">
-                                <button class="btn btn-outline-light btn-sm" onclick="retryStreamConnection()">
-                                    <i class="fas fa-sync-alt me-1"></i> Retry Connection
-                                </button>
-                                <button class="btn btn-outline-success btn-sm" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
-                                    <i class="fas fa-cog me-1"></i> Change Stream URL
-                                </button>
+                    <div id="streamFallback" class="stream-fallback-overlay p-4">
+                        <div class="fallback-content text-white" style="max-width: 540px;">
+                            <div id="streamConnectingSpinner" class="py-4">
+                                <div class="spinner-border text-success mb-3" role="status" style="width: 3rem; height: 3rem;">
+                                    <span class="visually-hidden">Connecting...</span>
+                                </div>
+                                <h5 class="fw-bold">Connecting to Raspberry Pi Camera...</h5>
+                                <p class="text-white-50 small mb-0">
+                                    Probing feed at <code class="text-success bg-black px-2 py-1 rounded" id="displayStreamUrl">http://192.168.137.25:8000/video_feed</code>
+                                </p>
+                            </div>
+
+                            <div id="streamOfflineInstructions" class="d-none text-start">
+                                <div class="text-center mb-3">
+                                    <i class="fas fa-video-slash fa-3x text-warning mb-2"></i>
+                                    <h4 class="fw-bold">Pi Camera Stream Offline</h4>
+                                    <p class="text-white-50 small mb-0">
+                                        The stream server is not running on the Raspberry Pi yet.
+                                    </p>
+                                </div>
+                                
+                                <div class="bg-black bg-opacity-75 p-3 rounded mb-3 border border-secondary">
+                                    <div class="small text-success fw-bold mb-1">
+                                        <i class="fas fa-terminal me-1"></i>Step 1: In your Raspberry Pi SSH terminal, run:
+                                    </div>
+                                    <code class="text-white user-select-all d-block py-1 fs-6">python3 ~/agric_tech/deploy/camera_stream.py</code>
+                                </div>
+
+                                <div class="text-center">
+                                    <div class="d-flex justify-content-center gap-2 flex-wrap">
+                                        <button class="btn btn-success btn-sm" onclick="retryStreamConnection()">
+                                            <i class="fas fa-sync-alt me-1"></i> Check Connection Again
+                                        </button>
+                                        <button class="btn btn-outline-light btn-sm" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
+                                            <i class="fas fa-cog me-1"></i> Configure IP / Port
+                                        </button>
+                                    </div>
+                                    <small class="text-white-50 d-block mt-2">
+                                        <em>(Auto-reconnecting every 5 seconds once the Pi starts...)</em>
+                                    </small>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -182,6 +208,9 @@
     const STREAM_KEY = 'agritech_stream_url';
     const defaultStreamUrl = 'http://192.168.137.25:8000/video_feed';
 
+    let checkStreamTimer = null;
+    let isStreamActive = false;
+
     function getStreamUrl() {
         return localStorage.getItem(STREAM_KEY) || defaultStreamUrl;
     }
@@ -194,7 +223,102 @@
         
         if (input) input.value = streamUrl;
         if (display) display.textContent = streamUrl;
-        if (img) img.src = streamUrl;
+
+        // Reset UI to connecting state
+        showConnectingState();
+
+        // Attempt stream probe
+        probeStreamEndpoint(streamUrl);
+    }
+
+    function showConnectingState() {
+        isStreamActive = false;
+        const spinner = document.getElementById('streamConnectingSpinner');
+        const instructions = document.getElementById('streamOfflineInstructions');
+        const fallback = document.getElementById('streamFallback');
+        const img = document.getElementById('liveStreamFeed');
+        const badge = document.getElementById('streamStatusBadge');
+
+        if (fallback) fallback.classList.remove('d-none');
+        if (spinner) spinner.classList.remove('d-none');
+        if (instructions) instructions.classList.add('d-none');
+        if (img) img.classList.add('d-none');
+        if (badge) {
+            badge.className = 'badge bg-warning text-dark';
+            badge.innerHTML = '<span class="status-dot offline me-1" style="width: 8px; height: 8px; display: inline-block;"></span> CONNECTING';
+        }
+    }
+
+    function showOfflineState() {
+        isStreamActive = false;
+        const spinner = document.getElementById('streamConnectingSpinner');
+        const instructions = document.getElementById('streamOfflineInstructions');
+        const fallback = document.getElementById('streamFallback');
+        const img = document.getElementById('liveStreamFeed');
+        const badge = document.getElementById('streamStatusBadge');
+
+        if (fallback) fallback.classList.remove('d-none');
+        if (spinner) spinner.classList.add('d-none');
+        if (instructions) instructions.classList.remove('d-none');
+        if (img) img.classList.add('d-none');
+        if (badge) {
+            badge.className = 'badge bg-danger';
+            badge.innerHTML = '<span class="status-dot offline me-1" style="width: 8px; height: 8px; display: inline-block;"></span> OFFLINE';
+        }
+    }
+
+    async function probeStreamEndpoint(streamUrl) {
+        // Fast probe using the snapshot endpoint or image test with 2.5s timeout
+        const testUrl = streamUrl.replace('/video_feed', '/status');
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+        try {
+            const res = await fetch(testUrl, { signal: controller.signal, mode: 'cors' });
+            clearTimeout(timeoutId);
+            if (res.ok) {
+                connectStreamDirectly(streamUrl);
+                return;
+            }
+        } catch (e) {
+            clearTimeout(timeoutId);
+        }
+
+        // Test with image ping
+        const probeImg = new Image();
+        let responded = false;
+        probeImg.onload = () => {
+            if (!responded) {
+                responded = true;
+                connectStreamDirectly(streamUrl);
+            }
+        };
+        probeImg.onerror = () => {
+            if (!responded) {
+                responded = true;
+                showOfflineState();
+            }
+        };
+        probeImg.src = streamUrl.replace('/video_feed', '/snapshot') + '?probe=' + Date.now();
+
+        setTimeout(() => {
+            if (!responded && !isStreamActive) {
+                responded = true;
+                showOfflineState();
+            }
+        }, 3000);
+    }
+
+    function connectStreamDirectly(streamUrl) {
+        isStreamActive = true;
+        const img = document.getElementById('liveStreamFeed');
+        if (img) {
+            img.src = streamUrl;
+            img.classList.remove('d-none');
+        }
+        document.getElementById('streamFallback').classList.add('d-none');
+        document.getElementById('streamStatusBadge').className = 'badge bg-success';
+        document.getElementById('streamStatusBadge').innerHTML = '<span class="status-dot online me-1" style="width: 8px; height: 8px; display: inline-block;"></span> STREAMING';
     }
 
     function saveCustomStreamUrl() {
@@ -207,23 +331,35 @@
     }
 
     function handleStreamLoaded(img) {
-        document.getElementById('streamFallback').classList.add('d-none');
-        document.getElementById('streamStatusBadge').className = 'badge bg-success';
-        document.getElementById('streamStatusBadge').innerHTML = '<span class="status-dot online me-1" style="width: 8px; height: 8px; display: inline-block;"></span> STREAMING';
+        connectStreamDirectly(img.src);
     }
 
     function handleStreamError(img) {
-        document.getElementById('streamFallback').classList.remove('d-none');
-        document.getElementById('streamStatusBadge').className = 'badge bg-danger';
-        document.getElementById('streamStatusBadge').innerHTML = '<span class="status-dot offline me-1" style="width: 8px; height: 8px; display: inline-block;"></span> OFFLINE';
+        if (!isStreamActive) {
+            showOfflineState();
+        }
     }
 
     function retryStreamConnection() {
-        const img = document.getElementById('liveStreamFeed');
-        const currentUrl = getStreamUrl();
-        // Append cache buster to force fresh connection
-        img.src = currentUrl.split('?')[0] + '?t=' + Date.now();
-        showToast('Reconnecting', 'Attempting to reconnect to Pi camera feed...', 'info');
+        showToast('Reconnecting', 'Probing Raspberry Pi camera feed...', 'info');
+        initCameraStream();
+    }
+
+    // Auto-reconnect poll: if offline, check every 5 seconds to auto-connect as soon as Pi starts
+    if (!checkStreamTimer) {
+        checkStreamTimer = setInterval(() => {
+            if (!isStreamActive) {
+                const streamUrl = getStreamUrl();
+                const testImg = new Image();
+                testImg.onload = () => {
+                    if (!isStreamActive) {
+                        connectStreamDirectly(streamUrl);
+                        showToast('Camera Connected', 'Raspberry Pi video stream is now live!', 'success');
+                    }
+                };
+                testImg.src = streamUrl.replace('/video_feed', '/snapshot') + '?auto=' + Date.now();
+            }
+        }, 5000);
     }
 
     function toggleFullscreen() {

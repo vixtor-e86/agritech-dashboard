@@ -3,10 +3,10 @@ chcp 65001 >nul
 title AgriTech Disease Monitoring Dashboard
 cls
 
-echo ╔══════════════════════════════════════════════════════════╗
-echo ║      AgriTech Disease Monitoring Dashboard               ║
-echo ║      Store ^& Forward IoT Architecture                    ║
-echo ╚══════════════════════════════════════════════════════════╝
+echo +----------------------------------------------------------+
+echo ^|      AgriTech Disease Monitoring Dashboard               ^|
+echo ^|      Store ^& Forward IoT Architecture                    ^|
+echo +----------------------------------------------------------+
 echo.
 
 :: Check if Python is installed
