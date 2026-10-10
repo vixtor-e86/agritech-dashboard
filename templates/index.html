@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+
+{% block head_title %}AgriTech - Disease Monitoring Dashboard{% endblock %}
+
+{% block page_title %}<i class="fas fa-seedling text-success"></i> Disease Monitoring Dashboard{% endblock %}
+{% block page_subtitle %}Real-time crop health intelligence &amp; edge diagnostics{% endblock %}
+
+{% block content %}
+<!-- Stats Cards Row -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card primary">
+            <div class="stat-icon">
+                <i class="fas fa-clipboard-list"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="totalScans">0</h3>
+                <p>Total Scans Today</p>
+            </div>
+            <div class="stat-trend">
+                <i class="fas fa-arrow-up"></i>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card danger">
+            <div class="stat-icon">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="highAlerts">0</h3>
+                <p>High Risk Alerts</p>
+            </div>
+            <div class="stat-badge badge bg-danger" id="highAlertBadge">CRITICAL</div>
+        </div>
+    </div>
+    
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card warning">
+            <div class="stat-icon">
+                <i class="fas fa-eye"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="mediumAlerts">0</h3>
+                <p>Review Needed</p>
+            </div>
+            <div class="stat-badge badge bg-warning text-dark">WARNING</div>
+        </div>
+    </div>
+    
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card info">
+            <div class="stat-icon">
+                <i class="fas fa-microchip"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="activeNodes">0</h3>
+                <p>Active Pi Nodes</p>
+            </div>
+            <div class="stat-badge badge bg-info">192.168.137.25</div>
+        </div>
+    </div>
+</div>
+
+<!-- Latest Alert Banner -->
+<div class="alert-banner mb-4" id="latestAlertBanner" style="display: none;">
+    <div class="alert-content">
+        <div class="alert-icon">
+            <i class="fas fa-bell"></i>
+        </div>
+        <div class="alert-details">
+            <h4 id="alertTitle">Latest Alert</h4>
+            <p id="alertDescription">No alerts received yet</p>
+        </div>
+        <div class="alert-meta">
+            <span class="badge" id="alertConfidence">--</span>
+            <small id="alertTime">--</small>
+        </div>
+    </div>
+</div>
+
+<!-- Live Camera Snapshot & Quick Activity Row -->
+<div class="row g-3 mb-4">
+    <!-- Live Camera Quick Widget -->
+    <div class="col-lg-4 col-md-12">
+        <div class="content-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="fas fa-video text-success me-2"></i>Field Camera Feed</h5>
+                <span class="badge bg-success small"><i class="fas fa-circle me-1 small"></i>Live</span>
+            </div>
+            <div class="card-body p-0 d-flex flex-column justify-content-between">
+                <div class="camera-preview-box position-relative bg-dark text-center overflow-hidden" style="height: 200px;">
+                    <img id="dashCameraPreview" src="http://192.168.137.25:8000/video_feed" 
+                         alt="Pi Stream Preview" class="img-fluid w-100 h-100" 
+                         style="object-fit: cover;"
+                         onerror="this.onerror=null; this.src='/static/images/project-thumbnail.jpg';">
+                    <div class="position-absolute bottom-0 start-0 p-2 bg-gradient-dark text-white-50 small w-100 d-flex justify-content-between">
+                        <span>NODE_01 (Sector 1)</span>
+                        <span>Raspberry Pi 4</span>
+                    </div>
+                </div>
+                <div class="p-3 bg-white">
+                    <p class="text-muted small mb-2">Live stream running from the Raspberry Pi camera module.</p>
+                    <a href="/camera" class="btn btn-outline-success btn-sm w-100">
+                        <i class="fas fa-external-link-alt me-1"></i> Open Full Camera Monitor
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hourly Scan Activity Chart -->
+    <div class="col-lg-5 col-md-7">
+        <div class="content-card h-100">
+            <div class="card-header">
+                <h5><i class="fas fa-chart-area text-primary me-2"></i>Hourly Scan Activity</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="hourlyChart" height="150"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Disease Distribution Pie Chart -->
+    <div class="col-lg-3 col-md-5">
+        <div class="content-card h-100">
+            <div class="card-header">
+                <h5><i class="fas fa-chart-pie text-warning me-2"></i>Crop Breakdown</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="diseaseChart" height="150"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Detection Logs Preview -->
+<div class="content-card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5><i class="fas fa-history text-success me-2"></i>Recent Detection Activity</h5>
+        <a href="/logs" class="btn btn-sm btn-outline-success">
+            View All Logs <i class="fas fa-arrow-right ms-1"></i>
+        </a>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover data-table mb-0" id="logsTable">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Pi Node</th>
+                        <th>Sector</th>
+                        <th>Crop</th>
+                        <th>Disease Detected</th>
+                        <th>Confidence</th>
+                        <th>Alert</th>
+                        <th>Leaf Image</th>
+                    </tr>
+                </thead>
+                <tbody id="logsTableBody">
+                    <!-- Populated by JavaScript -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- System Events Feed and Reference Grid Row -->
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="content-card">
+            <div class="card-header">
+                <h5><i class="fas fa-terminal text-success me-2"></i>System Events</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="event-feed" id="eventFeed">
+                    <!-- Populated by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-lg-6">
+        <div class="content-card">
+            <div class="card-header">
+                <h5><i class="fas fa-info-circle text-info me-2"></i>Pathology Risk Reference</h5>
+            </div>
+            <div class="card-body">
+                <div class="reference-grid">
+                    <div class="ref-item">
+                        <span class="badge bg-danger">High &gt;70%</span>
+                        <span>Active pathogen detected (Blight / Spot / Wilt). Immediate intervention required.</span>
+                    </div>
+                    <div class="ref-item">
+                        <span class="badge bg-warning text-dark">Medium 30-69%</span>
+                        <span>Early symptoms detected. Human visual review recommended.</span>
+                    </div>
+                    <div class="ref-item">
+                        <span class="badge bg-success">Low &lt;30% / Healthy</span>
+                        <span>Healthy plant specimen or advisory gate rejected. Standard care.</span>
+                    </div>
+                    <hr>
+                    <div class="ref-item small text-muted">
+                        <i class="fas fa-network-wired text-success"></i>
+                        <span>Edge Model: MobileViT-XXS running on Raspberry Pi 4 CPU cores</span>
+                    </div>
+                    <div class="ref-item small text-muted">
+                        <i class="fas fa-camera text-primary"></i>
+                        <span>Store-and-Forward protocol guarantees log sync even during network dropouts</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

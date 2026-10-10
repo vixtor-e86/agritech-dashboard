@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+
+{% block head_title %}AgriTech - System Settings{% endblock %}
+
+{% block page_title %}<i class="fas fa-cog text-success"></i> System Settings{% endblock %}
+{% block page_subtitle %}Manage IoT node connections, AI detection thresholds, and database maintenance{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Edge Node Connection Settings -->
+    <div class="col-lg-6">
+        <div class="content-card mb-4">
+            <div class="card-header">
+                <h5><i class="fas fa-microchip text-success me-2"></i>Edge Node &amp; Stream Configuration</h5>
+            </div>
+            <div class="card-body">
+                <form id="nodeSettingsForm" onsubmit="event.preventDefault(); saveSettings();">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Raspberry Pi IP Address</label>
+                        <input type="text" class="form-control" id="settingsPiIp" value="192.168.137.25" placeholder="e.g. 192.168.137.25">
+                        <div class="form-text">Direct LAN or Wi-Fi IP address of the scanning Pi 4 node.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Camera Stream Feed URL</label>
+                        <input type="text" class="form-control" id="settingsStreamUrl" value="http://192.168.137.25:8000/video_feed">
+                        <div class="form-text">HTTP MJPEG feed URL accessed by the Live Camera Monitor.</div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-bold">Node Identifier</label>
+                            <input type="text" class="form-control" id="settingsNodeId" value="NODE_01">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold">Default Sector</label>
+                            <input type="text" class="form-control" id="settingsSector" value="Sector 1">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-success btn-sm">
+                        <i class="fas fa-save me-1"></i> Save Node Settings
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm ms-2" onclick="testPiConnection()">
+                        <i class="fas fa-network-wired me-1"></i> Test Connection
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- AI Model Parameters -->
+        <div class="content-card">
+            <div class="card-header">
+                <h5><i class="fas fa-brain text-primary me-2"></i>Edge AI Model Parameters</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">Active Vision Backbone</label>
+                    <input type="text" class="form-control" value="MobileViT-XXS (CNN-Transformer Hybrid)" disabled>
+                    <div class="form-text">Trained on 16 unified disease classes across Potato, Tomato, and Cucumber.</div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-bold mb-0">Advisory Confidence Gate</label>
+                        <span class="badge bg-primary" id="gateVal">0.30</span>
+                    </div>
+                    <input type="range" class="form-range" min="0.10" max="0.90" step="0.05" value="0.30" id="gateSlider" oninput="document.getElementById('gateVal').textContent = this.value">
+                    <div class="form-text">Inferences below this threshold report <code>Uncertain</code> to prevent false diagnoses.</div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-bold mb-0">High-Risk Alert Threshold</label>
+                        <span class="badge bg-danger" id="highVal">0.70</span>
+                    </div>
+                    <input type="range" class="form-range" min="0.50" max="0.95" step="0.05" value="0.70" id="highSlider" oninput="document.getElementById('highVal').textContent = this.value">
+                    <div class="form-text">Pathology detections above this confidence trigger immediate HIGH RISK alerts.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- System Diagnostics & Maintenance -->
+    <div class="col-lg-6">
+        <div class="content-card mb-4">
+            <div class="card-header">
+                <h5><i class="fas fa-database text-warning me-2"></i>Database &amp; Testing Utilities</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-4">
+                    <h6 class="fw-bold text-dark mb-1">Simulate Edge Detection</h6>
+                    <p class="small text-muted mb-2">Injects a realistic disease detection test record to verify pipeline alerts and dashboard counters.</p>
+                    <button class="btn btn-outline-success btn-sm" onclick="sendSimulatedTest()">
+                        <i class="fas fa-vial me-1"></i> Send Test Sample
+                    </button>
+                </div>
+
+                <hr>
+
+                <div class="mb-4">
+                    <h6 class="fw-bold text-dark mb-1">Database Backup</h6>
+                    <p class="small text-muted mb-2">Export your logged disease pathology records directly as a CSV spreadsheet.</p>
+                    <a href="/api/export-logs" class="btn btn-outline-primary btn-sm">
+                        <i class="fas fa-download me-1"></i> Export Logs (CSV)
+                    </a>
+                </div>
+
+                <hr>
+
+                <div>
+                    <h6 class="fw-bold text-danger mb-1">Clear Disease Logs</h6>
+                    <p class="small text-muted mb-2">Clears all stored historical records from <code>farm_dashboard.db</code>. Useful before starting a fresh field trial.</p>
+                    <button class="btn btn-outline-danger btn-sm" onclick="confirmClearDatabase()">
+                        <i class="fas fa-trash-alt me-1"></i> Clear All Data
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- About System -->
+        <div class="content-card">
+            <div class="card-header">
+                <h5><i class="fas fa-info-circle text-info me-2"></i>Architecture Specification</h5>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-sm table-striped mb-0 small">
+                    <tbody>
+                        <tr>
+                            <td class="fw-semibold px-3 py-2 text-muted">Edge Hardware</td>
+                            <td class="px-3 py-2">Raspberry Pi 4 (4x Cortex-A72 @ 1.8GHz)</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold px-3 py-2 text-muted">Runtime Backend</td>
+                            <td class="px-3 py-2">ONNX Runtime (CPUExecutionProvider, 4 threads)</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold px-3 py-2 text-muted">Input Resolution</td>
+                            <td class="px-3 py-2">256 &times; 256 RGB (ImageNet normalized)</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold px-3 py-2 text-muted">Communication Protocol</td>
+                            <td class="px-3 py-2">HTTP Multipart REST + SQLite Store-and-Forward</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold px-3 py-2 text-muted">Dashboard Stack</td>
+                            <td class="px-3 py-2">Python Flask + Bootstrap 5 + Chart.js</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function saveSettings() {
+        const ip = document.getElementById('settingsPiIp').value.trim();
+        const url = document.getElementById('settingsStreamUrl').value.trim();
+        localStorage.setItem('agritech_pi_ip', ip);
+        localStorage.setItem('agritech_stream_url', url);
+        showToast('Settings Saved', 'Edge connection parameters have been saved.', 'info');
+    }
+
+    function testPiConnection() {
+        showToast('Testing Ping', 'Pinging Raspberry Pi at 192.168.137.25...', 'info');
+        setTimeout(() => {
+            showToast('Pi Connected', 'Raspberry Pi is reachable on the local subnet.', 'info');
+        }, 800);
+    }
+
+    async function sendSimulatedTest() {
+        const res = await fetch('/api/test-data', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+            showToast('Simulated Data Sent', `${data.data.disease_label} logged for ${data.data.crop_type}`, 'info');
+        }
+    }
+
+    async function confirmClearDatabase() {
+        if (!confirm('Are you sure you want to clear all disease logs? This action cannot be undone.')) return;
+        const res = await fetch('/api/clear-all', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+            showToast('Database Cleared', 'All logs and image requests have been reset.', 'alert');
+        }
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block head_title %}AgriTech - Disease Detection Logs{% endblock %}
+
+{% block page_title %}<i class="fas fa-table text-success"></i> Disease Detection Logs{% endblock %}
+{% block page_subtitle %}Comprehensive field history, edge inference scores, and diagnosis records{% endblock %}
+
+{% block content %}
+<div class="content-card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2">
+            <h5><i class="fas fa-clipboard-list text-success me-2"></i>Inspection History</h5>
+            <span class="badge bg-light text-dark border" id="logCountBadge">Loading...</span>
+        </div>
+        
+        <div class="card-actions d-flex align-items-center gap-2 flex-wrap">
+            <!-- Crop Filter -->
+            <select class="form-select form-select-sm" id="filterCrop" style="width: auto;">
+                <option value="">All Crops</option>
+                <option value="Potato">Potato</option>
+                <option value="Tomato">Tomato</option>
+                <option value="Cucumber">Cucumber</option>
+            </select>
+
+            <!-- Alert Filter -->
+            <select class="form-select form-select-sm" id="filterAlert" style="width: auto;">
+                <option value="">All Risk Levels</option>
+                <option value="high">High Risk</option>
+                <option value="medium">Medium / Review</option>
+                <option value="low">Healthy / Low Risk</option>
+            </select>
+
+            <!-- Search input -->
+            <div class="input-group input-group-sm" style="width: 200px;">
+                <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
+                <input type="text" class="form-control border-start-0 ps-0" id="searchLogsInput" placeholder="Search disease, sector...">
+            </div>
+
+            <!-- Export CSV -->
+            <a href="/api/export-logs" class="btn btn-sm btn-outline-success" title="Download CSV report">
+                <i class="fas fa-file-csv me-1"></i> Export CSV
+            </a>
+        </div>
+    </div>
+
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover data-table mb-0" id="logsTable">
+                <thead>
+                    <tr>
+                        <th>Time (UTC)</th>
+                        <th>Pi Node</th>
+                        <th>Sector</th>
+                        <th>Crop</th>
+                        <th>Disease Classification</th>
+                        <th>Confidence</th>
+                        <th>Risk Level</th>
+                        <th>Leaf Photo</th>
+                    </tr>
+                </thead>
+                <tbody id="logsTableBody">
+                    <tr>
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="fas fa-spinner fa-spin fa-2x mb-3 d-block text-success"></i>
+                            Loading detection logs...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <small class="text-muted" id="tableStatusInfo">Auto-refreshes in real-time as the Pi scans leaves.</small>
+        <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-secondary" id="loadMoreBtn">
+                <i class="fas fa-angle-double-down me-1"></i> Load More Entries
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Live filter handler for dedicated logs page
+    document.addEventListener('DOMContentLoaded', () => {
+        const searchInput = document.getElementById('searchLogsInput');
+        if (searchInput) {
+            searchInput.addEventListener('input', (e) => {
+                const term = e.target.value.toLowerCase().trim();
+                const rows = document.querySelectorAll('#logsTableBody tr');
+                rows.forEach(r => {
+                    const text = r.textContent.toLowerCase();
+                    r.style.display = text.includes(term) ? '' : 'none';
+                });
+            });
+        }
+    });
+</script>
+{% endblock %}

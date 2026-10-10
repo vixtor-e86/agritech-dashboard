@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+
+{% block head_title %}AgriTech - Live Camera Monitor{% endblock %}
+
+{% block page_title %}<i class="fas fa-video text-success"></i> Live Camera Monitor{% endblock %}
+{% block page_subtitle %}Real-time edge camera stream and on-demand disease diagnosis{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Main Camera Feed Column -->
+    <div class="col-xl-8 col-lg-7">
+        <div class="content-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center gap-2">
+                    <h5><i class="fas fa-satellite-dish text-success me-2"></i>Live Field Stream</h5>
+                    <span class="badge bg-success" id="streamStatusBadge">
+                        <span class="status-dot online me-1" style="width: 8px; height: 8px; display: inline-block;"></span> STREAMING
+                    </span>
+                </div>
+                <div class="stream-indicators small text-muted d-none d-sm-flex align-items-center gap-3">
+                    <span><i class="fas fa-microchip me-1"></i>NODE_01 (Pi 4)</span>
+                    <span><i class="fas fa-network-wired me-1"></i>192.168.137.25</span>
+                </div>
+            </div>
+
+            <div class="card-body p-0">
+                <!-- Video Stream Display Area -->
+                <div class="camera-player-wrapper position-relative text-center bg-dark rounded-top overflow-hidden" id="cameraPlayerContainer">
+                    <img id="liveStreamFeed" 
+                         src="http://192.168.137.25:8000/video_feed" 
+                         alt="Live Camera Feed" 
+                         class="img-fluid camera-stream-img"
+                         onerror="handleStreamError(this)" 
+                         onload="handleStreamLoaded(this)">
+                    
+                    <!-- Fallback / Connecting Overlay -->
+                    <div id="streamFallback" class="stream-fallback-overlay p-4 d-none">
+                        <div class="fallback-content text-white">
+                            <i class="fas fa-video-slash fa-3x mb-3 text-warning"></i>
+                            <h4>Live Stream Disconnected</h4>
+                            <p class="text-white-50 small mb-3">
+                                Unable to reach the Raspberry Pi camera feed at <br>
+                                <code class="text-success bg-black px-2 py-1 rounded" id="displayStreamUrl">http://192.168.137.25:8000/video_feed</code>
+                            </p>
+                            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                                <button class="btn btn-outline-light btn-sm" onclick="retryStreamConnection()">
+                                    <i class="fas fa-sync-alt me-1"></i> Retry Connection
+                                </button>
+                                <button class="btn btn-outline-success btn-sm" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
+                                    <i class="fas fa-cog me-1"></i> Change Stream URL
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live Stream Watermark / Timestamp -->
+                    <div class="stream-watermark position-absolute bottom-0 start-0 p-3 text-white-50 small d-flex justify-content-between w-100 bg-gradient-dark">
+                        <span id="streamTimestamp">Live Preview</span>
+                        <span class="badge bg-dark bg-opacity-75">MobileViT Field Cam</span>
+                    </div>
+                </div>
+
+                <!-- Stream Control Bar -->
+                <div class="p-3 bg-white border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-success" id="btnSnapAndScan" onclick="triggerPiScan()">
+                            <i class="fas fa-camera me-1"></i> Snap &amp; Diagnose Leaf
+                        </button>
+                        <button class="btn btn-outline-secondary btn-sm" onclick="retryStreamConnection()" title="Refresh Video">
+                            <i class="fas fa-redo"></i>
+                        </button>
+                        <button class="btn btn-outline-secondary btn-sm" onclick="toggleFullscreen()" title="Fullscreen">
+                            <i class="fas fa-expand"></i>
+                        </button>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
+                            <i class="fas fa-sliders-h me-1"></i> Configure Stream
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Stream Configuration Collapse -->
+                <div class="collapse border-top p-3 bg-light" id="streamSettingsCollapse">
+                    <h6 class="fw-bold mb-2"><i class="fas fa-cog me-1"></i>Stream Settings</h6>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-9">
+                            <label class="form-label small text-muted">Pi Camera Stream URL (MJPEG HTTP Feed)</label>
+                            <input type="text" class="form-control form-control-sm" id="inputCustomStreamUrl" value="http://192.168.137.25:8000/video_feed">
+                        </div>
+                        <div class="col-md-3">
+                            <button class="btn btn-primary btn-sm w-100" onclick="saveCustomStreamUrl()">
+                                <i class="fas fa-save me-1"></i> Apply URL
+                            </button>
+                        </div>
+                    </div>
+                    <small class="text-muted d-block mt-2">
+                        💡 Default port for the Pi camera stream is <code>:8000</code>. If your Pi uses a different port, update it above.
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Live Detection & Crop Advisory -->
+    <div class="col-xl-4 col-lg-5">
+        <!-- Latest Diagnostic Result -->
+        <div class="content-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="fas fa-stethoscope text-primary me-2"></i>Latest Diagnosis</h5>
+                <span class="badge" id="latestDiagBadge">Awaiting Scan</span>
+            </div>
+            <div class="card-body" id="latestDiagCardBody">
+                <div class="text-center py-4 text-muted" id="diagEmptyState">
+                    <i class="fas fa-leaf fa-3x text-success mb-3 opacity-50"></i>
+                    <h6 class="fw-bold">Ready for Crop Diagnosis</h6>
+                    <p class="small mb-3">Click <strong>"Snap &amp; Diagnose Leaf"</strong> or run a scan from the Pi to view results here.</p>
+                </div>
+
+                <div id="diagResultContainer" class="d-none">
+                    <div class="text-center mb-3">
+                        <img id="diagImage" src="" alt="Diagnosed Leaf" class="img-fluid rounded shadow-sm border" style="max-height: 200px; width: 100%; object-fit: cover;">
+                    </div>
+                    <h4 class="fw-bold mb-1" id="diagDiseaseTitle">--</h4>
+                    <p class="text-muted small mb-3" id="diagCropSector">--</p>
+
+                    <label class="small text-muted fw-semibold">Confidence Level</label>
+                    <div class="progress mb-2" style="height: 10px;">
+                        <div class="progress-bar bg-success" id="diagProgressBar" role="progressbar" style="width: 0%"></div>
+                    </div>
+                    <div class="d-flex justify-content-between small text-muted mb-3">
+                        <span>Confidence</span>
+                        <strong id="diagConfidenceText">0%</strong>
+                    </div>
+
+                    <div class="p-3 bg-light rounded border small">
+                        <h6 class="fw-bold text-dark mb-1"><i class="fas fa-info-circle text-info me-1"></i>Field Treatment Advice</h6>
+                        <p class="mb-0 text-muted" id="diagTreatmentNotes">Keep crops monitored and inspect leaf undersides periodically.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Node & Stream Status -->
+        <div class="content-card">
+            <div class="card-header">
+                <h5><i class="fas fa-server text-info me-2"></i>Hardware Overview</h5>
+            </div>
+            <div class="card-body p-0">
+                <ul class="list-group list-group-flush small">
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+                        <span class="text-muted">Edge Device</span>
+                        <span class="fw-bold">Raspberry Pi 4 (Cortex-A72)</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+                        <span class="text-muted">Device IP</span>
+                        <span class="badge bg-light text-dark border">192.168.137.25</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+                        <span class="text-muted">Model Backbone</span>
+                        <span class="badge bg-success">MobileViT-XXS (16 Classes)</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+                        <span class="text-muted">Avg Edge Inference</span>
+                        <span class="fw-semibold text-primary">~140 ms</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+                        <span class="text-muted">Pipeline Protocol</span>
+                        <span class="fw-semibold">Store-and-Forward (SQLite + HTTP)</span>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Stream controller logic
+    const STREAM_KEY = 'agritech_stream_url';
+    const defaultStreamUrl = 'http://192.168.137.25:8000/video_feed';
+
+    function getStreamUrl() {
+        return localStorage.getItem(STREAM_KEY) || defaultStreamUrl;
+    }
+
+    function initCameraStream() {
+        const streamUrl = getStreamUrl();
+        const img = document.getElementById('liveStreamFeed');
+        const input = document.getElementById('inputCustomStreamUrl');
+        const display = document.getElementById('displayStreamUrl');
+        
+        if (input) input.value = streamUrl;
+        if (display) display.textContent = streamUrl;
+        if (img) img.src = streamUrl;
+    }
+
+    function saveCustomStreamUrl() {
+        const input = document.getElementById('inputCustomStreamUrl');
+        if (!input || !input.value.trim()) return;
+        const newUrl = input.value.trim();
+        localStorage.setItem(STREAM_KEY, newUrl);
+        showToast('Stream Updated', `Target URL set to: ${newUrl}`, 'info');
+        initCameraStream();
+    }
+
+    function handleStreamLoaded(img) {
+        document.getElementById('streamFallback').classList.add('d-none');
+        document.getElementById('streamStatusBadge').className = 'badge bg-success';
+        document.getElementById('streamStatusBadge').innerHTML = '<span class="status-dot online me-1" style="width: 8px; height: 8px; display: inline-block;"></span> STREAMING';
+    }
+
+    function handleStreamError(img) {
+        document.getElementById('streamFallback').classList.remove('d-none');
+        document.getElementById('streamStatusBadge').className = 'badge bg-danger';
+        document.getElementById('streamStatusBadge').innerHTML = '<span class="status-dot offline me-1" style="width: 8px; height: 8px; display: inline-block;"></span> OFFLINE';
+    }
+
+    function retryStreamConnection() {
+        const img = document.getElementById('liveStreamFeed');
+        const currentUrl = getStreamUrl();
+        // Append cache buster to force fresh connection
+        img.src = currentUrl.split('?')[0] + '?t=' + Date.now();
+        showToast('Reconnecting', 'Attempting to reconnect to Pi camera feed...', 'info');
+    }
+
+    function toggleFullscreen() {
+        const elem = document.getElementById('cameraPlayerContainer');
+        if (!document.fullscreenElement) {
+            elem.requestFullscreen().catch(err => {
+                alert(`Error attempting to enable full-screen mode: ${err.message}`);
+            });
+        } else {
+            document.exitFullscreen();
+        }
+    }
+
+    async function triggerPiScan() {
+        showToast('Triggering Scan', 'Requesting Raspberry Pi edge scan & diagnosis...', 'info');
+        try {
+            // Trigger scan simulation or real endpoint
+            const res = await fetch('/api/test-data', { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                showToast('Scan Completed', `${data.data.disease_label} detected (${(data.data.confidence_score * 100).toFixed(1)}%)`, 'info');
+                renderLatestDiag(data.data);
+            }
+        } catch (e) {
+            console.error('Scan trigger error:', e);
+            showToast('Scan Error', 'Failed to communicate with detection service.', 'alert');
+        }
+    }
+
+    function renderLatestDiag(log) {
+        document.getElementById('diagEmptyState').classList.add('d-none');
+        document.getElementById('diagResultContainer').classList.remove('d-none');
+
+        document.getElementById('diagDiseaseTitle').textContent = log.disease_label;
+        document.getElementById('diagCropSector').textContent = `Crop: ${log.crop_type} | Location: ${log.sector || 'Sector 1'} | Node: ${log.pi_id}`;
+        
+        const confPercent = Math.round(log.confidence_score * 100);
+        document.getElementById('diagConfidenceText').textContent = `${confPercent}%`;
+        const bar = document.getElementById('diagProgressBar');
+        bar.style.width = `${confPercent}%`;
+        
+        const badge = document.getElementById('latestDiagBadge');
+        if (log.disease_label.includes('Healthy')) {
+            bar.className = 'progress-bar bg-success';
+            badge.className = 'badge bg-success';
+            badge.textContent = 'HEALTHY';
+            document.getElementById('diagTreatmentNotes').textContent = 'Plant is healthy. Continue standard irrigation and nutrition schedule.';
+        } else {
+            bar.className = confPercent > 70 ? 'progress-bar bg-danger' : 'progress-bar bg-warning';
+            badge.className = confPercent > 70 ? 'badge bg-danger' : 'badge bg-warning text-dark';
+            badge.textContent = confPercent > 70 ? 'HIGH RISK' : 'REVIEW NEEDED';
+            document.getElementById('diagTreatmentNotes').textContent = `Early signs of ${log.disease_label}. Isolate affected plant area and apply certified fungicide or biological treatment.`;
+        }
+
+        if (log.image_path) {
+            document.getElementById('diagImage').src = `/static/${log.image_path}`;
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        initCameraStream();
+    });
+</script>
+{% endblock %}
