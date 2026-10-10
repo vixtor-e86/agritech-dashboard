@@ -27,11 +27,8 @@
                 <!-- Video Stream Display Area -->
                 <div class="camera-player-wrapper position-relative text-center bg-dark rounded-top overflow-hidden" id="cameraPlayerContainer">
                     <img id="liveStreamFeed" 
-                         src="" 
                          alt="Live Camera Feed" 
-                         class="img-fluid camera-stream-img d-none"
-                         onerror="handleStreamError(this)" 
-                         onload="handleStreamLoaded(this)">
+                         class="img-fluid camera-stream-img d-none">
                     
                     <!-- Fallback / Connecting Overlay -->
                     <div id="streamFallback" class="stream-fallback-overlay p-4">
@@ -57,7 +54,7 @@
                                 
                                 <div class="bg-black bg-opacity-75 p-3 rounded mb-3 border border-secondary">
                                     <div class="small text-success fw-bold mb-1">
-                                        <i class="fas fa-terminal me-1"></i>Step 1: In your Raspberry Pi SSH terminal, run:
+                                        <i class="fas fa-terminal me-1"></i>Run this on your Raspberry Pi:
                                     </div>
                                     <code class="text-white user-select-all d-block py-1 fs-6">python3 ~/agric_tech/deploy/camera_stream.py</code>
                                 </div>
@@ -67,8 +64,11 @@
                                         <button class="btn btn-success btn-sm" onclick="retryStreamConnection()">
                                             <i class="fas fa-sync-alt me-1"></i> Check Connection Again
                                         </button>
+                                        <button class="btn btn-outline-info btn-sm" onclick="toggleDemoFeed()">
+                                            <i class="fas fa-play-circle me-1"></i> View Demo Feed
+                                        </button>
                                         <button class="btn btn-outline-light btn-sm" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
-                                            <i class="fas fa-cog me-1"></i> Configure IP / Port
+                                            <i class="fas fa-cog me-1"></i> Settings
                                         </button>
                                     </div>
                                     <small class="text-white-50 d-block mt-2">
@@ -82,7 +82,7 @@
                     <!-- Live Stream Watermark / Timestamp -->
                     <div class="stream-watermark position-absolute bottom-0 start-0 p-3 text-white-50 small d-flex justify-content-between w-100 bg-gradient-dark">
                         <span id="streamTimestamp">Live Preview</span>
-                        <span class="badge bg-dark bg-opacity-75">MobileViT Field Cam</span>
+                        <span class="badge bg-dark bg-opacity-75" id="streamModeBadge">MobileViT Field Cam</span>
                     </div>
                 </div>
 
@@ -97,6 +97,9 @@
                         </button>
                         <button class="btn btn-outline-secondary btn-sm" onclick="toggleFullscreen()" title="Fullscreen">
                             <i class="fas fa-expand"></i>
+                        </button>
+                        <button class="btn btn-outline-info btn-sm" id="btnDemoFeed" onclick="toggleDemoFeed()" title="Toggle Demo Camera Preview">
+                            <i class="fas fa-play-circle me-1"></i> Demo Feed
                         </button>
                     </div>
 
@@ -309,7 +312,49 @@
         }, 3000);
     }
 
+    let isDemoMode = false;
+    let demoTimer = null;
+
+    function toggleDemoFeed() {
+        isDemoMode = !isDemoMode;
+        const btn = document.getElementById('btnDemoFeed');
+        const badge = document.getElementById('streamStatusBadge');
+        const modeBadge = document.getElementById('streamModeBadge');
+        const img = document.getElementById('liveStreamFeed');
+        const fallback = document.getElementById('streamFallback');
+
+        if (isDemoMode) {
+            isStreamActive = true;
+            fallback.classList.add('d-none');
+            img.classList.remove('d-none');
+            img.src = '/static/images/project-thumbnail.jpg';
+            
+            badge.className = 'badge bg-info text-dark';
+            badge.innerHTML = '<span class="status-dot online me-1"></span> DEMO PREVIEW';
+            if (modeBadge) modeBadge.textContent = 'Simulated Camera Feed';
+            if (btn) btn.innerHTML = '<i class="fas fa-satellite-dish me-1"></i> Switch to Live Pi';
+            showToast('Demo Feed Active', 'Displaying sample crop camera preview. Click "Snap & Diagnose" to test AI.', 'info');
+            
+            // Start updating live timestamp on demo watermark
+            if (!demoTimer) {
+                demoTimer = setInterval(() => {
+                    const ts = document.getElementById('streamTimestamp');
+                    if (ts) ts.textContent = 'Demo • ' + new Date().toLocaleTimeString();
+                }, 1000);
+            }
+        } else {
+            if (btn) btn.innerHTML = '<i class="fas fa-play-circle me-1"></i> Demo Feed';
+            if (modeBadge) modeBadge.textContent = 'MobileViT Field Cam';
+            if (demoTimer) {
+                clearInterval(demoTimer);
+                demoTimer = null;
+            }
+            initCameraStream();
+        }
+    }
+
     function connectStreamDirectly(streamUrl) {
+        if (isDemoMode) return;
         isStreamActive = true;
         const img = document.getElementById('liveStreamFeed');
         if (img) {
@@ -330,15 +375,23 @@
         initCameraStream();
     }
 
-    function handleStreamLoaded(img) {
-        connectStreamDirectly(img.src);
+    function handleStreamLoaded() {
+        const img = document.getElementById('liveStreamFeed');
+        if (img && img.src) connectStreamDirectly(img.src);
     }
 
-    function handleStreamError(img) {
-        if (!isStreamActive) {
+    function handleStreamError() {
+        if (!isStreamActive && !isDemoMode) {
             showOfflineState();
         }
     }
+
+    // Expose globally to window
+    window.handleStreamLoaded = handleStreamLoaded;
+    window.handleStreamError = handleStreamError;
+    window.toggleDemoFeed = toggleDemoFeed;
+    window.retryStreamConnection = retryStreamConnection;
+    window.saveCustomStreamUrl = saveCustomStreamUrl;
 
     function retryStreamConnection() {
         showToast('Reconnecting', 'Probing Raspberry Pi camera feed...', 'info');
@@ -348,11 +401,11 @@
     // Auto-reconnect poll: if offline, check every 5 seconds to auto-connect as soon as Pi starts
     if (!checkStreamTimer) {
         checkStreamTimer = setInterval(() => {
-            if (!isStreamActive) {
+            if (!isStreamActive && !isDemoMode) {
                 const streamUrl = getStreamUrl();
                 const testImg = new Image();
                 testImg.onload = () => {
-                    if (!isStreamActive) {
+                    if (!isStreamActive && !isDemoMode) {
                         connectStreamDirectly(streamUrl);
                         showToast('Camera Connected', 'Raspberry Pi video stream is now live!', 'success');
                     }
