@@ -3,28 +3,30 @@
 {% block head_title %}AgriTech - System Settings{% endblock %}
 
 {% block page_title %}<i class="fas fa-cog text-success"></i> System Settings{% endblock %}
-{% block page_subtitle %}Manage IoT node connections, AI detection thresholds, and database maintenance{% endblock %}
+{% block page_subtitle %}Manage Raspberry Pi edge sync, on-board image cleanup, AI confidence thresholds, and server storage{% endblock %}
 
 {% block content %}
 <div class="row g-4">
-    <!-- Edge Node Connection Settings -->
+    <!-- Left Column: Edge Node & AI Model Configuration -->
     <div class="col-lg-6">
+        <!-- Edge Node Connection Settings -->
         <div class="content-card mb-4">
-            <div class="card-header">
+            <div class="card-header d-flex justify-content-between align-items-center">
                 <h5><i class="fas fa-microchip text-success me-2"></i>Edge Node &amp; Stream Configuration</h5>
+                <span class="badge bg-secondary" id="piLiveConnBadge">Checking Pi...</span>
             </div>
             <div class="card-body">
                 <form id="nodeSettingsForm" onsubmit="event.preventDefault(); saveSettings();">
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Raspberry Pi IP Address</label>
                         <input type="text" class="form-control" id="settingsPiIp" value="192.168.137.25" placeholder="e.g. 192.168.137.25">
-                        <div class="form-text">Direct LAN or Wi-Fi IP address of the scanning Pi 4 node.</div>
+                        <div class="form-text">Direct LAN or Wi-Fi IP address of your Raspberry Pi 4 node.</div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Camera Stream Feed URL</label>
                         <input type="text" class="form-control" id="settingsStreamUrl" value="http://192.168.137.25:8000/video_feed">
-                        <div class="form-text">HTTP MJPEG feed URL accessed by the Live Camera Monitor.</div>
+                        <div class="form-text">HTTP MJPEG feed URL used by the Live Camera Monitor.</div>
                     </div>
 
                     <div class="row g-2 mb-3">
@@ -38,12 +40,14 @@
                         </div>
                     </div>
 
-                    <button type="submit" class="btn btn-success btn-sm">
-                        <i class="fas fa-save me-1"></i> Save Node Settings
-                    </button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm ms-2" onclick="testPiConnection()">
-                        <i class="fas fa-network-wired me-1"></i> Test Connection
-                    </button>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="submit" class="btn btn-success btn-sm">
+                            <i class="fas fa-save me-1"></i> Save Node Settings
+                        </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="testPiConnection(true)">
+                            <i class="fas fa-network-wired me-1"></i> Test Pi Connection
+                        </button>
+                    </div>
                 </form>
             </div>
         </div>
@@ -51,103 +55,98 @@
         <!-- AI Model Parameters -->
         <div class="content-card">
             <div class="card-header">
-                <h5><i class="fas fa-brain text-primary me-2"></i>Edge AI Model Parameters</h5>
+                <h5><i class="fas fa-brain text-primary me-2"></i>Edge AI Model Configuration</h5>
             </div>
             <div class="card-body">
                 <div class="mb-3">
                     <label class="form-label small fw-bold">Active Vision Backbone</label>
-                    <input type="text" class="form-control" value="MobileViT-XXS (CNN-Transformer Hybrid)" disabled>
-                    <div class="form-text">Trained on 16 unified disease classes across Potato, Tomato, and Cucumber.</div>
+                    <input type="text" class="form-control" value="MobileViT-XXS (16 Classes + Foliage Presence Gate)" disabled>
+                    <div class="form-text">Running automatically at 1 FPS on Raspberry Pi 4 via ONNX Runtime.</div>
                 </div>
 
                 <div class="mb-3">
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <label class="form-label small fw-bold mb-0">Advisory Confidence Gate</label>
-                        <span class="badge bg-primary" id="gateVal">0.30</span>
+                        <label class="form-label small fw-bold mb-0">Advisory Confidence Threshold</label>
+                        <span class="badge bg-primary" id="gateVal">0.55</span>
                     </div>
-                    <input type="range" class="form-range" min="0.10" max="0.90" step="0.05" value="0.30" id="gateSlider" oninput="document.getElementById('gateVal').textContent = this.value">
-                    <div class="form-text">Inferences below this threshold report <code>Uncertain</code> to prevent false diagnoses.</div>
+                    <input type="range" class="form-range" min="0.25" max="0.90" step="0.05" value="0.55" id="gateSlider" oninput="document.getElementById('gateVal').textContent = Number(this.value).toFixed(2)">
+                    <div class="form-text">Predictions below this confidence report <code>Uncertain</code> to prevent false disease alerts.</div>
                 </div>
 
-                <div class="mb-3">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <label class="form-label small fw-bold mb-0">High-Risk Alert Threshold</label>
-                        <span class="badge bg-danger" id="highVal">0.70</span>
-                    </div>
-                    <input type="range" class="form-range" min="0.50" max="0.95" step="0.05" value="0.70" id="highSlider" oninput="document.getElementById('highVal').textContent = this.value">
-                    <div class="form-text">Pathology detections above this confidence trigger immediate HIGH RISK alerts.</div>
-                </div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveAiThreshold()">
+                    <i class="fas fa-sliders-h me-1"></i> Apply Threshold to Raspberry Pi
+                </button>
             </div>
         </div>
     </div>
 
-    <!-- System Diagnostics & Maintenance -->
+    <!-- Right Column: Pi Storage Cleanup & Server Database Maintenance -->
     <div class="col-lg-6">
+        <!-- Raspberry Pi Storage & Sync Control -->
         <div class="content-card mb-4">
-            <div class="card-header">
-                <h5><i class="fas fa-database text-warning me-2"></i>Database &amp; Testing Utilities</h5>
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="fas fa-sd-card text-success me-2"></i>Raspberry Pi Board Storage &amp; Cleanup</h5>
+                <span class="badge bg-light text-dark border" id="piStorageBadge">0 Images on Pi</span>
             </div>
             <div class="card-body">
-                <div class="mb-4">
-                    <h6 class="fw-bold text-dark mb-1">Simulate Edge Detection</h6>
-                    <p class="small text-muted mb-2">Injects a realistic disease detection test record to verify pipeline alerts and dashboard counters.</p>
-                    <button class="btn btn-outline-success btn-sm" onclick="sendSimulatedTest()">
-                        <i class="fas fa-vial me-1"></i> Send Test Sample
+                <div class="p-3 bg-light rounded border mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Captured Photos on Pi SD Card:</span>
+                        <strong id="piImagesCountText">Checking...</strong>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small text-muted fw-semibold">Pending Unsynced Logs on Pi:</span>
+                        <strong id="piUnsyncedCountText">0</strong>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <h6 class="fw-bold text-dark mb-1">Push to Server &amp; Delete Images from Pi</h6>
+                    <p class="small text-muted mb-2">
+                        Uploads any remaining unsynced detections from the Raspberry Pi to this PC server, then deletes all captured image files from <code>~/agric_tech/deploy/captures/</code> on the Pi board.
+                    </p>
+                    <button class="btn btn-danger btn-sm" id="btnClearPiImages" onclick="syncAndClearPiImages()">
+                        <i class="fas fa-cloud-upload-alt me-1"></i> Push to Server &amp; Delete Pi Images
                     </button>
                 </div>
 
                 <hr>
 
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="autoDeletePiSwitch" onchange="toggleAutoDeletePi(this.checked)">
+                    <label class="form-check-label fw-semibold small" for="autoDeletePiSwitch">
+                        Auto-delete images from Pi immediately after pushing to server
+                    </label>
+                    <div class="form-text">
+                        When enabled, the Raspberry Pi automatically deletes its local copy of each leaf photo as soon as the PC server confirms receipt.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PC Server Database Maintenance -->
+        <div class="content-card">
+            <div class="card-header">
+                <h5><i class="fas fa-database text-warning me-2"></i>PC Server Database Maintenance</h5>
+            </div>
+            <div class="card-body">
                 <div class="mb-4">
-                    <h6 class="fw-bold text-dark mb-1">Database Backup</h6>
-                    <p class="small text-muted mb-2">Export your logged disease pathology records directly as a CSV spreadsheet.</p>
+                    <h6 class="fw-bold text-dark mb-1">Export Disease Logs (CSV)</h6>
+                    <p class="small text-muted mb-2">Download all disease detection records stored on this PC server as a CSV spreadsheet.</p>
                     <a href="/api/export-logs" class="btn btn-outline-primary btn-sm">
-                        <i class="fas fa-download me-1"></i> Export Logs (CSV)
+                        <i class="fas fa-download me-1"></i> Export Server Logs (CSV)
                     </a>
                 </div>
 
                 <hr>
 
                 <div>
-                    <h6 class="fw-bold text-danger mb-1">Clear Disease Logs</h6>
-                    <p class="small text-muted mb-2">Clears all stored historical records from <code>farm_dashboard.db</code>. Useful before starting a fresh field trial.</p>
+                    <h6 class="fw-bold text-danger mb-1">Reset PC Server Database &amp; Gallery</h6>
+                    <p class="small text-muted mb-2">Permanently deletes all historical logs and uploaded gallery photos stored on this PC server (<code>farm_dashboard.db</code>).</p>
                     <button class="btn btn-outline-danger btn-sm" onclick="confirmClearDatabase()">
-                        <i class="fas fa-trash-alt me-1"></i> Clear All Data
+                        <i class="fas fa-trash-alt me-1"></i> Clear Server Data &amp; Gallery
                     </button>
                 </div>
-            </div>
-        </div>
-
-        <!-- About System -->
-        <div class="content-card">
-            <div class="card-header">
-                <h5><i class="fas fa-info-circle text-info me-2"></i>Architecture Specification</h5>
-            </div>
-            <div class="card-body p-0">
-                <table class="table table-sm table-striped mb-0 small">
-                    <tbody>
-                        <tr>
-                            <td class="fw-semibold px-3 py-2 text-muted">Edge Hardware</td>
-                            <td class="px-3 py-2">Raspberry Pi 4 (4x Cortex-A72 @ 1.8GHz)</td>
-                        </tr>
-                        <tr>
-                            <td class="fw-semibold px-3 py-2 text-muted">Runtime Backend</td>
-                            <td class="px-3 py-2">ONNX Runtime (CPUExecutionProvider, 4 threads)</td>
-                        </tr>
-                        <tr>
-                            <td class="fw-semibold px-3 py-2 text-muted">Input Resolution</td>
-                            <td class="px-3 py-2">256 &times; 256 RGB (ImageNet normalized)</td>
-                        </tr>
-                        <tr>
-                            <td class="fw-semibold px-3 py-2 text-muted">Communication Protocol</td>
-                            <td class="px-3 py-2">HTTP Multipart REST + SQLite Store-and-Forward</td>
-                        </tr>
-                        <tr>
-                            <td class="fw-semibold px-3 py-2 text-muted">Dashboard Stack</td>
-                            <td class="px-3 py-2">Python Flask + Bootstrap 5 + Chart.js</td>
-                        </tr>
-                    </tbody>
-                </table>
             </div>
         </div>
     </div>
@@ -156,36 +155,189 @@
 
 {% block extra_scripts %}
 <script>
-    function saveSettings() {
-        const ip = document.getElementById('settingsPiIp').value.trim();
+    function loadSavedLocalSettings() {
+        const savedIp = localStorage.getItem('agritech_pi_ip');
+        const savedStream = localStorage.getItem('agritech_stream_url');
+        if (savedIp) document.getElementById('settingsPiIp').value = savedIp;
+        if (savedStream) document.getElementById('settingsStreamUrl').value = savedStream;
+    }
+
+    async function testPiConnection(showNotification = false) {
+        const ip = document.getElementById('settingsPiIp').value.trim() || '192.168.137.25';
+        const badge = document.getElementById('piLiveConnBadge');
+        if (showNotification) {
+            showToast('Probing Pi', `Checking services on ${ip}...`, 'info');
+        }
+
+        try {
+            const res = await fetch(`/api/pi-status?ip=${encodeURIComponent(ip)}`);
+            const data = await res.json();
+
+            if (data.camera_online && data.ai_online) {
+                badge.className = 'badge bg-success';
+                badge.innerHTML = '<i class="fas fa-check-circle me-1"></i>Pi Camera & 1 FPS AI Online';
+                if (showNotification) {
+                    showToast('Pi Connected', `Camera (${data.camera_backend}) and 1 FPS AI service are online!`, 'success');
+                }
+            } else if (data.camera_online || data.ai_online) {
+                badge.className = 'badge bg-warning text-dark';
+                badge.textContent = data.camera_online ? 'Camera Online / AI Offline' : 'AI Online / Camera Offline';
+                if (showNotification) {
+                    showToast('Partial Connection', badge.textContent, 'warning');
+                }
+            } else {
+                badge.className = 'badge bg-danger';
+                badge.textContent = 'Pi Offline';
+                if (showNotification) {
+                    showToast('Pi Unreachable', `Could not reach Raspberry Pi at ${ip}.`, 'alert');
+                }
+            }
+
+            if (data.storage) {
+                const count = data.storage.pi_images_count || 0;
+                const kb = data.storage.pi_images_kb || 0;
+                const unsynced = data.storage.unsynced_count || 0;
+                document.getElementById('piStorageBadge').textContent = `${count} Images (${kb} KB)`;
+                document.getElementById('piImagesCountText').textContent = `${count} files (${kb} KB)`;
+                document.getElementById('piUnsyncedCountText').textContent = `${unsynced} records`;
+            }
+
+            if (data.config) {
+                if (data.config.confidence_threshold !== undefined) {
+                    const t = Number(data.config.confidence_threshold).toFixed(2);
+                    document.getElementById('gateSlider').value = t;
+                    document.getElementById('gateVal').textContent = t;
+                }
+                if (data.config.auto_delete_after_push !== undefined) {
+                    document.getElementById('autoDeletePiSwitch').checked = Boolean(data.config.auto_delete_after_push);
+                }
+                if (data.config.pi_id) {
+                    document.getElementById('settingsNodeId').value = data.config.pi_id;
+                }
+                if (data.config.sector) {
+                    document.getElementById('settingsSector').value = data.config.sector;
+                }
+            }
+        } catch (e) {
+            badge.className = 'badge bg-danger';
+            badge.textContent = 'Connection Error';
+            if (showNotification) {
+                showToast('Connection Error', 'Failed to query Pi status endpoint.', 'alert');
+            }
+        }
+    }
+
+    async function saveSettings() {
+        const ip = document.getElementById('settingsPiIp').value.trim() || '192.168.137.25';
         const url = document.getElementById('settingsStreamUrl').value.trim();
+        const nodeId = document.getElementById('settingsNodeId').value.trim() || 'NODE_01';
+        const sector = document.getElementById('settingsSector').value.trim() || 'Sector 1';
+
         localStorage.setItem('agritech_pi_ip', ip);
         localStorage.setItem('agritech_stream_url', url);
-        showToast('Settings Saved', 'Edge connection parameters have been saved.', 'info');
+
+        try {
+            const res = await fetch('/api/pi-config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pi_ip: ip, pi_id: nodeId, sector: sector })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast('Settings Saved', `Updated stream URL and synced Node (${nodeId} / ${sector}) to Raspberry Pi.`, 'success');
+            } else {
+                showToast('Saved Locally', 'Stream URL saved in browser (Pi was unreachable for remote node update).', 'warning');
+            }
+        } catch (e) {
+            showToast('Saved Locally', 'Stream URL saved in browser.', 'info');
+        }
     }
 
-    function testPiConnection() {
-        showToast('Testing Ping', 'Pinging Raspberry Pi at 192.168.137.25...', 'info');
-        setTimeout(() => {
-            showToast('Pi Connected', 'Raspberry Pi is reachable on the local subnet.', 'info');
-        }, 800);
+    async function saveAiThreshold() {
+        const ip = document.getElementById('settingsPiIp').value.trim() || '192.168.137.25';
+        const thresh = parseFloat(document.getElementById('gateSlider').value);
+        try {
+            const res = await fetch('/api/pi-config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pi_ip: ip, confidence_threshold: thresh })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast('Threshold Updated', `Raspberry Pi confidence threshold set to ${Number(data.confidence_threshold).toFixed(2)}.`, 'success');
+            } else {
+                showToast('Update Failed', data.error || 'Could not update Pi threshold.', 'alert');
+            }
+        } catch (e) {
+            showToast('Update Error', 'Failed to communicate with Raspberry Pi.', 'alert');
+        }
     }
 
-    async function sendSimulatedTest() {
-        const res = await fetch('/api/test-data', { method: 'POST' });
-        const data = await res.json();
-        if (data.success) {
-            showToast('Simulated Data Sent', `${data.data.disease_label} logged for ${data.data.crop_type}`, 'info');
+    async function toggleAutoDeletePi(enabled) {
+        const ip = document.getElementById('settingsPiIp').value.trim() || '192.168.137.25';
+        try {
+            const res = await fetch('/api/pi-config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pi_ip: ip, auto_delete_after_push: enabled })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(
+                    enabled ? 'Auto-Delete Enabled' : 'Auto-Delete Disabled',
+                    enabled
+                        ? 'Pi will automatically delete local images after pushing them to the server.'
+                        : 'Pi will keep local image copies in ~/agric_tech/deploy/captures/.',
+                    'info'
+                );
+            }
+        } catch (e) {
+            showToast('Error', 'Could not update auto-delete setting on Pi.', 'alert');
+        }
+    }
+
+    async function syncAndClearPiImages() {
+        const ip = document.getElementById('settingsPiIp').value.trim() || '192.168.137.25';
+        const btn = document.getElementById('btnClearPiImages');
+        if (btn) btn.disabled = true;
+
+        showToast('Syncing & Cleaning Pi', 'Pushing any unsynced captures to server and deleting images from Pi...', 'info');
+        try {
+            const res = await fetch('/api/pi-clear-images', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pi_ip: ip })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(
+                    'Pi Storage Cleaned',
+                    `Pushed ${data.synced_now} pending item(s) and deleted ${data.deleted_images} image(s) from the Raspberry Pi board.`,
+                    'success'
+                );
+                await testPiConnection(false);
+            } else {
+                showToast('Cleanup Failed', data.error || 'Could not clear Pi images.', 'alert');
+            }
+        } catch (e) {
+            showToast('Cleanup Error', 'Failed to reach Raspberry Pi cleanup service.', 'alert');
+        } finally {
+            if (btn) btn.disabled = false;
         }
     }
 
     async function confirmClearDatabase() {
-        if (!confirm('Are you sure you want to clear all disease logs? This action cannot be undone.')) return;
+        if (!confirm('Are you sure you want to clear all disease logs and gallery images on this PC server? This cannot be undone.')) return;
         const res = await fetch('/api/clear-all', { method: 'POST' });
         const data = await res.json();
         if (data.success) {
-            showToast('Database Cleared', 'All logs and image requests have been reset.', 'alert');
+            showToast('Server Reset', `Cleared all database logs and ${data.deleted_files || 0} gallery images.`, 'alert');
         }
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        loadSavedLocalSettings();
+        testPiConnection(false);
+    });
 </script>
 {% endblock %}

@@ -187,7 +187,7 @@ def disease_log():
         if 'image' in request.files:
             file = request.files['image']
             if file and file.filename != '':
-                timestamp_str = datetime.now().strftime('%Y%m%d_%H%M%S')
+                timestamp_str = datetime.now().strftime('%Y%m%d_%H%M%S_%f')[:-3]
                 clean_name = f"scan_{data.get('pi_id', 'NODE')}_{timestamp_str}.jpg"
                 save_dest = os.path.join(app.config['UPLOAD_FOLDER'], clean_name)
                 file.save(save_dest)
@@ -264,7 +264,7 @@ def get_logs():
         query += ' AND alert_level = ?'
         params.append(alert)
         
-    query += ' ORDER BY timestamp DESC LIMIT ?'
+    query += ' ORDER BY timestamp DESC, id DESC LIMIT ?'
     params.append(limit)
     
     cursor.execute(query, tuple(params))
@@ -281,7 +281,7 @@ def get_gallery():
     cursor.execute('''
         SELECT * FROM disease_logs 
         WHERE image_path IS NOT NULL AND image_path != '' 
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
     ''')
     rows = [dict(row) for row in cursor.fetchall()]
     conn.close()
@@ -333,9 +333,9 @@ def get_stats():
     
     # Latest alert
     cursor.execute('''
-        SELECT crop_type, disease_label, timestamp, confidence_score, pi_id, sector, alert_level
+        SELECT id, crop_type, disease_label, timestamp, confidence_score, pi_id, sector, alert_level, image_path
         FROM disease_logs 
-        ORDER BY timestamp DESC 
+        ORDER BY timestamp DESC, id DESC 
         LIMIT 1
     ''')
     latest = cursor.fetchone()
@@ -550,6 +550,42 @@ def upload_image(request_id):
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/trigger-scan', methods=['POST'])
+def trigger_pi_scan():
+    """
+    Triggers an immediate real camera capture and MobileViT-XXS diagnosis on the Raspberry Pi
+    (http://192.168.137.25:8001/scan), which stores the image on the Pi and uploads it to /api/disease-log.
+    """
+    import urllib.request
+    import urllib.error
+
+    try:
+        req = urllib.request.Request('http://192.168.137.25:8001/scan', data=b'', method='POST')
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            _ = json.loads(resp.read().decode('utf-8'))
+
+        # Fetch the newly inserted log entry (with image_path) from SQLite
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute('SELECT * FROM disease_logs ORDER BY id DESC LIMIT 1')
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            return jsonify({
+                'success': True,
+                'message': 'Real Raspberry Pi camera scan completed',
+                'data': dict(row),
+                'id': row['id']
+            })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': f'Could not reach Raspberry Pi inference service at 192.168.137.25:8001 ({e})'
+        }), 503
+
+    return jsonify({'success': False, 'error': 'Scan returned no database entry'}), 500
+
+
 @app.route('/api/test-data', methods=['POST'])
 def generate_test_data():
     """Generate a random test log entry for dashboard demonstration."""
@@ -622,9 +658,84 @@ def system_events():
     return jsonify(rows)
 
 
+@app.route('/api/pi-status', methods=['GET'])
+def pi_status():
+    """Probe the Raspberry Pi camera server (port 8000) and AI client (port 8001)."""
+    import urllib.request
+    pi_ip = request.args.get('ip', '192.168.137.25').strip()
+    result = {
+        'pi_ip': pi_ip,
+        'camera_online': False,
+        'camera_backend': 'offline',
+        'ai_online': False,
+        'storage': {'pi_images_count': 0, 'pi_images_kb': 0.0, 'unsynced_count': 0},
+        'config': {'confidence_threshold': 0.55, 'auto_delete_after_push': False, 'pi_id': 'NODE_01', 'sector': 'Sector 1'}
+    }
+    try:
+        with urllib.request.urlopen(f'http://{pi_ip}:8000/status', timeout=2.5) as r1:
+            c_data = json.loads(r1.read().decode('utf-8'))
+            result['camera_online'] = True
+            result['camera_backend'] = c_data.get('backend', 'online')
+    except Exception:
+        pass
+
+    try:
+        with urllib.request.urlopen(f'http://{pi_ip}:8001/status', timeout=2.5) as r2:
+            a_data = json.loads(r2.read().decode('utf-8'))
+            result['ai_online'] = True
+            if 'storage' in a_data:
+                result['storage'] = a_data['storage']
+            if 'config' in a_data:
+                result['config'] = a_data['config']
+            result['latest'] = a_data.get('latest', {})
+    except Exception:
+        pass
+
+    return jsonify(result)
+
+
+@app.route('/api/pi-clear-images', methods=['POST'])
+def pi_clear_images():
+    """
+    Instructs the Raspberry Pi to push any unsynced logs/images to this PC server
+    and then delete all synced images & logs from the Pi board.
+    """
+    import urllib.request
+    body_in = request.get_json(silent=True) or {}
+    pi_ip = body_in.get('pi_ip', '192.168.137.25').strip()
+    try:
+        req = urllib.request.Request(f'http://{pi_ip}:8001/sync-and-clear', data=b'{}', method='POST')
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Could not reach Raspberry Pi at {pi_ip}:8001 ({e})'}), 503
+
+
+@app.route('/api/pi-config', methods=['POST'])
+def pi_config_update():
+    """Updates edge AI parameters & node settings directly on the Raspberry Pi."""
+    import urllib.request
+    body_in = request.get_json(silent=True) or {}
+    pi_ip = body_in.get('pi_ip', '192.168.137.25').strip()
+    payload = json.dumps(body_in).encode('utf-8')
+    try:
+        req = urllib.request.Request(
+            f'http://{pi_ip}:8001/config',
+            data=payload,
+            headers={'Content-Type': 'application/json'},
+            method='POST'
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Could not update Pi config at {pi_ip}:8001 ({e})'}), 503
+
+
 @app.route('/api/clear-all', methods=['POST'])
 def clear_all():
-    """Clear all data - useful for testing. Use with caution!"""
+    """Clear all server database records and uploaded images."""
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("DELETE FROM disease_logs")
@@ -632,7 +743,18 @@ def clear_all():
     cursor.execute("DELETE FROM system_events")
     conn.commit()
     conn.close()
-    return jsonify({'success': True, 'message': 'All data cleared'})
+
+    deleted_files = 0
+    if os.path.isdir(app.config['UPLOAD_FOLDER']):
+        for fname in os.listdir(app.config['UPLOAD_FOLDER']):
+            if fname.lower().endswith(('.jpg', '.jpeg', '.png')):
+                try:
+                    os.remove(os.path.join(app.config['UPLOAD_FOLDER'], fname))
+                    deleted_files += 1
+                except Exception:
+                    pass
+
+    return jsonify({'success': True, 'deleted_files': deleted_files, 'message': 'All server data and gallery images cleared'})
 
 
 # ─── Static File Serving ────────────────────────────────────────────────────

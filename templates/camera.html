@@ -426,36 +426,56 @@
         }
     }
 
+    let lastRenderedLogId = null;
+
     async function triggerPiScan() {
-        showToast('Triggering Scan', 'Requesting Raspberry Pi edge scan & diagnosis...', 'info');
+        const btn = document.getElementById('btnSnapAndScan');
+        if (btn) btn.disabled = true;
+        showToast('Triggering Scan', 'Capturing frame from Raspberry Pi camera & running MobileViT-XXS...', 'info');
         try {
-            // Trigger scan simulation or real endpoint
-            const res = await fetch('/api/test-data', { method: 'POST' });
+            const res = await fetch('/api/trigger-scan', { method: 'POST' });
             const data = await res.json();
-            if (data.success) {
-                showToast('Scan Completed', `${data.data.disease_label} detected (${(data.data.confidence_score * 100).toFixed(1)}%)`, 'info');
+            if (data.success && data.data) {
+                lastRenderedLogId = data.data.id;
+                const pct = (data.data.confidence_score * 100).toFixed(1);
+                showToast('Scan Completed', `${data.data.disease_label} (${pct}%)`, 'success');
                 renderLatestDiag(data.data);
+            } else {
+                showToast('Scan Warning', data.error || 'Could not trigger remote Pi scan.', 'warning');
             }
         } catch (e) {
             console.error('Scan trigger error:', e);
-            showToast('Scan Error', 'Failed to communicate with detection service.', 'alert');
+            showToast('Scan Error', 'Failed to communicate with Raspberry Pi detection service.', 'alert');
+        } finally {
+            if (btn) btn.disabled = false;
         }
     }
 
     function renderLatestDiag(log) {
+        if (!log) return;
         document.getElementById('diagEmptyState').classList.add('d-none');
         document.getElementById('diagResultContainer').classList.remove('d-none');
 
-        document.getElementById('diagDiseaseTitle').textContent = log.disease_label;
+        document.getElementById('diagDiseaseTitle').textContent = log.disease_label.replace(/_/g, ' ');
         document.getElementById('diagCropSector').textContent = `Crop: ${log.crop_type} | Location: ${log.sector || 'Sector 1'} | Node: ${log.pi_id}`;
         
-        const confPercent = Math.round(log.confidence_score * 100);
+        const confPercent = Math.round((log.confidence_score || 0) * 100);
         document.getElementById('diagConfidenceText').textContent = `${confPercent}%`;
         const bar = document.getElementById('diagProgressBar');
         bar.style.width = `${confPercent}%`;
         
         const badge = document.getElementById('latestDiagBadge');
-        if (log.disease_label.includes('Healthy')) {
+        if (log.disease_label === 'No_Plant_Detected') {
+            bar.className = 'progress-bar bg-secondary';
+            badge.className = 'badge bg-secondary';
+            badge.textContent = 'NO PLANT DETECTED';
+            document.getElementById('diagTreatmentNotes').textContent = 'No plant foliage detected in camera view. Point the camera at a crop leaf to run disease classification.';
+        } else if (log.disease_label === 'Uncertain') {
+            bar.className = 'progress-bar bg-warning';
+            badge.className = 'badge bg-warning text-dark';
+            badge.textContent = 'UNCERTAIN / LOW CONFIDENCE';
+            document.getElementById('diagTreatmentNotes').textContent = 'Leaf image is unclear or out of focus. Move the camera closer to the leaf under steady lighting.';
+        } else if (log.disease_label.includes('Healthy')) {
             bar.className = 'progress-bar bg-success';
             badge.className = 'badge bg-success';
             badge.textContent = 'HEALTHY';
@@ -464,16 +484,62 @@
             bar.className = confPercent > 70 ? 'progress-bar bg-danger' : 'progress-bar bg-warning';
             badge.className = confPercent > 70 ? 'badge bg-danger' : 'badge bg-warning text-dark';
             badge.textContent = confPercent > 70 ? 'HIGH RISK' : 'REVIEW NEEDED';
-            document.getElementById('diagTreatmentNotes').textContent = `Early signs of ${log.disease_label}. Isolate affected plant area and apply certified fungicide or biological treatment.`;
+            document.getElementById('diagTreatmentNotes').textContent = `Signs of ${log.disease_label.replace(/_/g, ' ')}. Isolate affected plant area and apply certified fungicide or biological treatment.`;
         }
 
-        if (log.image_path) {
-            document.getElementById('diagImage').src = `/static/${log.image_path}`;
+        const diagImg = document.getElementById('diagImage');
+        if (diagImg) {
+            if (log.image_path) {
+                const cleanPath = log.image_path.replace(/^\/+/, '');
+                diagImg.src = cleanPath.startsWith('static/') ? `/${cleanPath}` : `/static/${cleanPath}`;
+                diagImg.parentElement.classList.remove('d-none');
+            } else {
+                diagImg.parentElement.classList.add('d-none');
+            }
+        }
+    }
+
+    async function pollLatestDiagnosis() {
+        try {
+            // Fetch latest log that has an uploaded image so Latest Diagnosis always shows the picture
+            const res = await fetch('/api/gallery');
+            if (res.ok) {
+                const logs = await res.json();
+                if (logs && logs.length > 0) {
+                    const newest = logs[0];
+                    if (newest.id !== lastRenderedLogId) {
+                        lastRenderedLogId = newest.id;
+                        renderLatestDiag(newest);
+                    }
+                }
+            }
+        } catch (e) {
+            // ignore transient network errors
+        }
+
+        // Also poll Pi 1 FPS live inference status for the stream watermark badge
+        try {
+            const sRes = await fetch('http://192.168.137.25:8001/status', { mode: 'cors' });
+            if (sRes.ok) {
+                const sData = await sRes.json();
+                if (sData && sData.latest && sData.latest.disease_label) {
+                    const modeBadge = document.getElementById('streamModeBadge');
+                    const lbl = sData.latest.disease_label.replace(/_/g, ' ');
+                    const ms = sData.latest.latency_ms ? `${sData.latest.latency_ms}ms` : '';
+                    if (modeBadge && !isDemoMode) {
+                        modeBadge.textContent = `1 FPS Auto-AI: ${lbl} (${ms})`;
+                    }
+                }
+            }
+        } catch (e) {
+            // ignore if trigger server not yet up
         }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         initCameraStream();
+        pollLatestDiagnosis();
+        setInterval(pollLatestDiagnosis, 2000);
     });
 </script>
 {% endblock %}

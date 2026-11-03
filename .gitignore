@@ -1,27 +1,62 @@
-# Python virtual environment
+# Python virtual environments
 venv/
 env/
 .venv/
+ENV/
 
-# Byte-compiled / optimized files
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
 
 # Distribution / packaging
 build/
 dist/
 *.egg-info/
+.eggs/
 
-# Local database journals
+# SQLite Databases & Journals (local runtime data)
+*.db
+*.sqlite
+*.sqlite3
 *.db-journal
 *.db-wal
+*.db-shm
+farm_dashboard.db
+local_logs.db
 
-# OS files
+# Uploaded / Captured Camera Images (keep folder structure via .gitkeep)
+static/images/uploads/*
+!static/images/uploads/.gitkeep
+captures/
+*.jpg
+!static/images/project-thumbnail.jpg
+
+# Stray copies in static/
+static/camera_stream.py
+static/pi_client.py
+
+# Environment & Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# IDE & Editor folders
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Logs and temp files
+# Logs and temporary files
 *.log
 tmp/
+temp/
+scratch/
+latest_inference.json

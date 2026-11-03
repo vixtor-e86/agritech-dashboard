@@ -15,8 +15,8 @@
 
         <div class="gallery-filters d-flex gap-2 flex-wrap" id="galleryFilterButtons">
             <button class="btn btn-sm btn-outline-success active" data-crop="all">All Crops</button>
-            <button class="btn btn-sm btn-outline-success" data-crop="Potato">Potato</button>
             <button class="btn btn-sm btn-outline-success" data-crop="Tomato">Tomato</button>
+            <button class="btn btn-sm btn-outline-success" data-crop="Potato">Potato</button>
             <button class="btn btn-sm btn-outline-success" data-crop="Cucumber">Cucumber</button>
             <button class="btn btn-sm btn-outline-danger" data-alert="high">High Risk Only</button>
         </div>
@@ -51,19 +51,27 @@
 {% block extra_scripts %}
 <script>
     let galleryData = [];
+    let lastGalleryKey = '';
+    let activeCropFilter = 'all';
+    let activeAlertFilter = null;
 
-    async function loadGalleryImages() {
+    async function loadGalleryImages(forceRender = false) {
         const grid = document.getElementById('galleryGrid');
         const emptyState = document.getElementById('galleryEmptyState');
         const badge = document.getElementById('galleryCountBadge');
 
         try {
-            const res = await fetch('/api/logs?limit=100');
+            const res = await fetch('/api/gallery');
             const logs = await res.json();
-            // Filter to entries that have an image_path
             galleryData = logs.filter(l => l.image_path);
             
             badge.textContent = `${galleryData.length} Specimens`;
+
+            const newKey = galleryData.length > 0 ? `${galleryData.length}_${galleryData[0].id}` : '0';
+            if (!forceRender && newKey === lastGalleryKey) {
+                return;
+            }
+            lastGalleryKey = newKey;
 
             if (galleryData.length === 0) {
                 grid.innerHTML = '';
@@ -72,12 +80,25 @@
             }
 
             emptyState.classList.add('d-none');
-            renderGallery(galleryData);
+            applyCurrentFilter();
 
         } catch (e) {
             console.error('Gallery loading error:', e);
-            grid.innerHTML = `<div class="col-12 text-center py-5 text-danger"><i class="fas fa-exclamation-triangle me-2"></i>Failed to load gallery images.</div>`;
+            if (!lastGalleryKey) {
+                grid.innerHTML = `<div class="col-12 text-center py-5 text-danger"><i class="fas fa-exclamation-triangle me-2"></i>Failed to load gallery images.</div>`;
+            }
         }
+    }
+
+    function applyCurrentFilter() {
+        let filtered = galleryData;
+        if (activeCropFilter && activeCropFilter !== 'all') {
+            filtered = filtered.filter(x => (x.crop_type || '').toLowerCase() === activeCropFilter.toLowerCase());
+        }
+        if (activeAlertFilter) {
+            filtered = filtered.filter(x => x.alert_level === activeAlertFilter);
+        }
+        renderGallery(filtered);
     }
 
     function renderGallery(items) {
@@ -88,17 +109,35 @@
         }
 
         grid.innerHTML = items.map(item => {
-            const conf = Math.round(item.confidence_score * 100);
+            const conf = Math.round((item.confidence_score || 0) * 100);
             const isHealthy = item.disease_label.includes('Healthy');
-            const badgeClass = isHealthy ? 'bg-success' : (conf > 70 ? 'bg-danger' : 'bg-warning text-dark');
-            const badgeLabel = isHealthy ? 'HEALTHY' : (conf > 70 ? 'HIGH RISK' : 'REVIEW');
+            const isNonPlant = item.disease_label === 'No_Plant_Detected';
+            const isUncertain = item.disease_label === 'Uncertain';
+            let badgeClass = 'bg-warning text-dark';
+            let badgeLabel = 'REVIEW';
+            if (isNonPlant) {
+                badgeClass = 'bg-secondary';
+                badgeLabel = 'NO PLANT';
+            } else if (isUncertain) {
+                badgeClass = 'bg-warning text-dark';
+                badgeLabel = 'UNCERTAIN';
+            } else if (isHealthy) {
+                badgeClass = 'bg-success';
+                badgeLabel = 'HEALTHY';
+            } else if (conf > 70) {
+                badgeClass = 'bg-danger';
+                badgeLabel = 'HIGH RISK';
+            }
+
+            const cleanImg = item.image_path.replace(/^\/+/, '');
+            const imgUrl = cleanImg.startsWith('static/') ? `/${cleanImg}` : `/static/${cleanImg}`;
 
             return `
                 <div class="col-xl-3 col-lg-4 col-md-6 gallery-item-col" data-crop="${item.crop_type}" data-alert="${item.alert_level}">
                     <div class="card gallery-card h-100 shadow-sm border-0 rounded-3 overflow-hidden cursor-pointer" 
-                         onclick="viewImage('/static/${item.image_path}', '${item.disease_label}', '${item.crop_type}', ${item.confidence_score}, '${item.timestamp}')">
+                         onclick="viewImage('${imgUrl}', '${item.disease_label}', '${item.crop_type}', ${item.confidence_score}, '${item.timestamp}')">
                         <div class="gallery-image-wrapper position-relative">
-                            <img src="/static/${item.image_path}" alt="${item.disease_label}" class="card-img-top gallery-thumb" loading="lazy">
+                            <img src="${imgUrl}" alt="${item.disease_label}" class="card-img-top gallery-thumb" loading="lazy">
                             <span class="badge ${badgeClass} position-absolute top-0 end-0 m-2 shadow-sm">
                                 ${badgeLabel}
                             </span>
@@ -108,7 +147,7 @@
                         </div>
                         <div class="card-body p-3">
                             <h6 class="card-title fw-bold text-truncate mb-1" title="${item.disease_label}">
-                                ${getDiseaseIcon(item.disease_label)} ${item.disease_label}
+                                ${getDiseaseIcon(item.disease_label)} ${item.disease_label.replace(/_/g, ' ')}
                             </h6>
                             <div class="d-flex justify-content-between align-items-center text-muted small mt-2">
                                 <span><i class="fas fa-seedling me-1 text-success"></i>${item.crop_type}</span>
@@ -127,22 +166,15 @@
             document.querySelectorAll('#galleryFilterButtons button').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
 
-            const crop = btn.dataset.crop;
-            const alert = btn.dataset.alert;
-
-            let filtered = galleryData;
-            if (crop && crop !== 'all') {
-                filtered = filtered.filter(x => x.crop_type.toLowerCase() === crop.toLowerCase());
-            }
-            if (alert) {
-                filtered = filtered.filter(x => x.alert_level === alert);
-            }
-            renderGallery(filtered);
+            activeCropFilter = btn.dataset.crop || 'all';
+            activeAlertFilter = btn.dataset.alert || null;
+            applyCurrentFilter();
         });
     });
 
     document.addEventListener('DOMContentLoaded', () => {
-        loadGalleryImages();
+        loadGalleryImages(true);
+        setInterval(() => loadGalleryImages(false), 3000);
     });
 </script>
 {% endblock %}
