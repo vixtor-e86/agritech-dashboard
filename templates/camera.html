@@ -64,9 +64,6 @@
                                         <button class="btn btn-success btn-sm" onclick="retryStreamConnection()">
                                             <i class="fas fa-sync-alt me-1"></i> Check Connection Again
                                         </button>
-                                        <button class="btn btn-outline-info btn-sm" onclick="toggleDemoFeed()">
-                                            <i class="fas fa-play-circle me-1"></i> View Demo Feed
-                                        </button>
                                         <button class="btn btn-outline-light btn-sm" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
                                             <i class="fas fa-cog me-1"></i> Settings
                                         </button>
@@ -98,12 +95,23 @@
                         <button class="btn btn-outline-secondary btn-sm" onclick="toggleFullscreen()" title="Fullscreen">
                             <i class="fas fa-expand"></i>
                         </button>
-                        <button class="btn btn-outline-info btn-sm" id="btnDemoFeed" onclick="toggleDemoFeed()" title="Toggle Demo Camera Preview">
-                            <i class="fas fa-play-circle me-1"></i> Demo Feed
+                        <button class="btn btn-outline-secondary btn-sm" id="btnAutoScan" onclick="toggleAutoScan()" title="Toggle 1 FPS Automatic Leaf Pattern Detection (Green, Yellow &amp; Brown Leaves)">
+                            <i class="fas fa-robot me-1" id="autoScanIcon"></i> <span id="autoScanText">Auto Scan: OFF (Manual)</span>
                         </button>
                     </div>
 
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="360 Servo Controls">
+                            <button class="btn btn-outline-dark" onclick="sendServoCommand('step_left')" title="Pan Camera Counter-Clockwise (Left)">
+                                <i class="fas fa-undo"></i> Pan Left
+                            </button>
+                            <button class="btn btn-success" id="btnToggleServo" onclick="sendServoCommand('toggle')" title="Toggle Automatic 360° Step-Pause-Scan">
+                                <i class="fas fa-sync-alt fa-spin me-1" id="servoSpinIcon"></i><span id="servoStatusText">360° Auto: ON</span>
+                            </button>
+                            <button class="btn btn-outline-dark" onclick="sendServoCommand('step_right')" title="Pan Camera Clockwise (Right)">
+                                Pan Right <i class="fas fa-redo"></i>
+                            </button>
+                        </div>
                         <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#streamSettingsCollapse">
                             <i class="fas fa-sliders-h me-1"></i> Configure Stream
                         </button>
@@ -209,7 +217,7 @@
 <script>
     // Stream controller logic
     const STREAM_KEY = 'agritech_stream_url';
-    const defaultStreamUrl = 'http://192.168.137.25:8000/video_feed';
+    const defaultStreamUrl = 'http://192.168.137.233:8000/video_feed';
 
     let checkStreamTimer = null;
     let isStreamActive = false;
@@ -218,7 +226,17 @@
         return localStorage.getItem(STREAM_KEY) || defaultStreamUrl;
     }
 
-    function initCameraStream() {
+    async function initCameraStream() {
+        try {
+            const stRes = await fetch('/api/pi-status');
+            if (stRes.ok) {
+                const stData = await stRes.json();
+                if (stData.pi_ip) {
+                    const autoUrl = `http://${stData.pi_ip}:8000/video_feed`;
+                    localStorage.setItem(STREAM_KEY, autoUrl);
+                }
+            }
+        } catch (e) {}
         const streamUrl = getStreamUrl();
         const img = document.getElementById('liveStreamFeed');
         const input = document.getElementById('inputCustomStreamUrl');
@@ -517,22 +535,115 @@
             // ignore transient network errors
         }
 
-        // Also poll Pi 1 FPS live inference status for the stream watermark badge
+        // Also poll Pi live inference, Auto-Scan state, & 360 servo status for the stream watermark badge
         try {
-            const sRes = await fetch('http://192.168.137.25:8001/status', { mode: 'cors' });
+            const streamHost = new URL(getStreamUrl()).hostname;
+            const sRes = await fetch(`http://${streamHost}:8001/status`, { mode: 'cors' });
             if (sRes.ok) {
                 const sData = await sRes.json();
+                if (typeof sData.auto_scan === 'boolean') {
+                    updateAutoScanUi(sData.auto_scan);
+                }
+                if (sData && sData.servo) {
+                    updateServoUi(sData.servo);
+                }
                 if (sData && sData.latest && sData.latest.disease_label) {
                     const modeBadge = document.getElementById('streamModeBadge');
                     const lbl = sData.latest.disease_label.replace(/_/g, ' ');
                     const ms = sData.latest.latency_ms ? `${sData.latest.latency_ms}ms` : '';
-                    if (modeBadge && !isDemoMode) {
-                        modeBadge.textContent = `1 FPS Auto-AI: ${lbl} (${ms})`;
+                    const ang = (sData.servo && sData.servo.enabled) ? ` • Pan ${sData.servo.approx_angle_deg}° ${sData.servo.direction}` : '';
+                    const modePrefix = sData.auto_scan ? '1 FPS Auto-AI' : 'Manual Mode';
+                    if (modeBadge) {
+                        modeBadge.textContent = `${modePrefix}: ${lbl} (${ms})${ang}`;
                     }
                 }
             }
         } catch (e) {
             // ignore if trigger server not yet up
+        }
+    }
+
+    function updateAutoScanUi(isAuto) {
+        const btn = document.getElementById('btnAutoScan');
+        const txt = document.getElementById('autoScanText');
+        const icon = document.getElementById('autoScanIcon');
+        if (!btn || !txt || !icon) return;
+        if (isAuto) {
+            btn.className = 'btn btn-primary btn-sm';
+            icon.className = 'fas fa-leaf fa-beat-fade me-1';
+            txt.textContent = 'Auto Scan: ON (1 FPS)';
+        } else {
+            btn.className = 'btn btn-outline-secondary btn-sm';
+            icon.className = 'fas fa-robot me-1';
+            txt.textContent = 'Auto Scan: OFF (Manual)';
+        }
+    }
+
+    async function toggleAutoScan() {
+        try {
+            const res = await fetch('/api/pi-auto-scan', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'toggle' })
+            });
+            const data = await res.json();
+            if (data.success) {
+                updateAutoScanUi(data.auto_scan);
+                showToast(
+                    data.auto_scan ? 'Auto-Scan Mode Enabled (1 FPS)' : 'Manual Testing Mode Active',
+                    data.auto_scan
+                        ? 'Automatically detecting Green, Yellow & Brown leaves and classifying at 1 FPS.'
+                        : 'Auto-capture stopped. Click "Snap & Diagnose Leaf" to test manually.',
+                    data.auto_scan ? 'success' : 'info'
+                );
+            } else {
+                showToast('Auto-Scan Error', data.error || 'Could not reach Raspberry Pi.', 'warning');
+            }
+        } catch (e) {
+            showToast('Auto-Scan Error', 'Failed to toggle Auto-Scan on Raspberry Pi.', 'alert');
+        }
+    }
+
+    function updateServoUi(servo) {
+        const btn = document.getElementById('btnToggleServo');
+        const txt = document.getElementById('servoStatusText');
+        const icon = document.getElementById('servoSpinIcon');
+        if (!btn || !txt || !icon) return;
+        if (servo.enabled) {
+            btn.className = 'btn btn-success';
+            icon.className = 'fas fa-sync-alt fa-spin me-1';
+            txt.textContent = `360° Auto: ON (${servo.approx_angle_deg}°)`;
+        } else {
+            btn.className = 'btn btn-outline-secondary';
+            icon.className = 'fas fa-pause me-1';
+            txt.textContent = `360° Auto: PAUSED (${servo.approx_angle_deg}°)`;
+        }
+    }
+
+    async function sendServoCommand(action) {
+        try {
+            const res = await fetch('/api/pi-servo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: action })
+            });
+            const data = await res.json();
+            if (data.success && data.servo) {
+                updateServoUi(data.servo);
+                if (action === 'toggle') {
+                    showToast(
+                        data.servo.enabled ? '360° Rotation Resumed' : '360° Rotation Paused',
+                        data.servo.enabled
+                            ? `Camera servo stepping on GPIO ${data.servo.pin} (${data.servo.steps_per_rev} steps/360°).`
+                            : 'Camera servo paused at current angle.',
+                        'info'
+                    );
+                }
+            } else {
+                showToast('Servo Error', data.error || 'Could not reach Pi servo service.', 'warning');
+            }
+        } catch (e) {
+            showToast('Servo Error', 'Failed to send servo command to Raspberry Pi.', 'alert');
         }
     }
 

@@ -554,13 +554,14 @@ def upload_image(request_id):
 def trigger_pi_scan():
     """
     Triggers an immediate real camera capture and MobileViT-XXS diagnosis on the Raspberry Pi
-    (http://192.168.137.25:8001/scan), which stores the image on the Pi and uploads it to /api/disease-log.
+    (http://<pi_ip>:8001/scan), which stores the image on the Pi and uploads it to /api/disease-log.
     """
     import urllib.request
     import urllib.error
 
+    pi_ip = resolve_pi_ip('192.168.137.233')
     try:
-        req = urllib.request.Request('http://192.168.137.25:8001/scan', data=b'', method='POST')
+        req = urllib.request.Request(f'http://{pi_ip}:8001/scan', data=b'', method='POST')
         with urllib.request.urlopen(req, timeout=8) as resp:
             _ = json.loads(resp.read().decode('utf-8'))
 
@@ -580,7 +581,7 @@ def trigger_pi_scan():
     except Exception as e:
         return jsonify({
             'success': False,
-            'error': f'Could not reach Raspberry Pi inference service at 192.168.137.25:8001 ({e})'
+            'error': f'Could not reach Raspberry Pi inference service at {pi_ip}:8001 ({e})'
         }), 503
 
     return jsonify({'success': False, 'error': 'Scan returned no database entry'}), 500
@@ -658,11 +659,23 @@ def system_events():
     return jsonify(rows)
 
 
+def resolve_pi_ip(requested_ip='192.168.137.233'):
+    """Automatically resolve the Raspberry Pi IP via mDNS (agrictech.local) if DHCP changed it."""
+    import socket
+    try:
+        mdns_ip = socket.gethostbyname('agrictech.local')
+        if mdns_ip and not mdns_ip.startswith('127.'):
+            return mdns_ip
+    except Exception:
+        pass
+    return (requested_ip or '192.168.137.233').strip()
+
+
 @app.route('/api/pi-status', methods=['GET'])
 def pi_status():
     """Probe the Raspberry Pi camera server (port 8000) and AI client (port 8001)."""
     import urllib.request
-    pi_ip = request.args.get('ip', '192.168.137.25').strip()
+    pi_ip = resolve_pi_ip(request.args.get('ip', '192.168.137.233'))
     result = {
         'pi_ip': pi_ip,
         'camera_online': False,
@@ -683,6 +696,7 @@ def pi_status():
         with urllib.request.urlopen(f'http://{pi_ip}:8001/status', timeout=2.5) as r2:
             a_data = json.loads(r2.read().decode('utf-8'))
             result['ai_online'] = True
+            result['auto_scan'] = bool(a_data.get('auto_scan', False))
             if 'storage' in a_data:
                 result['storage'] = a_data['storage']
             if 'config' in a_data:
@@ -694,6 +708,27 @@ def pi_status():
     return jsonify(result)
 
 
+@app.route('/api/pi-auto-scan', methods=['POST'])
+def pi_auto_scan_toggle():
+    """Toggles 1 FPS Automatic Multi-Spectrum Leaf Detection (Green/Yellow/Brown) on the Pi."""
+    import urllib.request
+    body_in = request.get_json(silent=True) or {}
+    pi_ip = resolve_pi_ip(body_in.get('pi_ip', '192.168.137.233'))
+    payload = json.dumps(body_in).encode('utf-8')
+    try:
+        req = urllib.request.Request(
+            f'http://{pi_ip}:8001/auto-scan',
+            data=payload,
+            headers={'Content-Type': 'application/json'},
+            method='POST'
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Could not reach Pi auto-scan service at {pi_ip}:8001 ({e})'}), 503
+
+
 @app.route('/api/pi-clear-images', methods=['POST'])
 def pi_clear_images():
     """
@@ -702,7 +737,7 @@ def pi_clear_images():
     """
     import urllib.request
     body_in = request.get_json(silent=True) or {}
-    pi_ip = body_in.get('pi_ip', '192.168.137.25').strip()
+    pi_ip = resolve_pi_ip(body_in.get('pi_ip', '192.168.137.233'))
     try:
         req = urllib.request.Request(f'http://{pi_ip}:8001/sync-and-clear', data=b'{}', method='POST')
         with urllib.request.urlopen(req, timeout=15) as resp:
@@ -717,7 +752,7 @@ def pi_config_update():
     """Updates edge AI parameters & node settings directly on the Raspberry Pi."""
     import urllib.request
     body_in = request.get_json(silent=True) or {}
-    pi_ip = body_in.get('pi_ip', '192.168.137.25').strip()
+    pi_ip = resolve_pi_ip(body_in.get('pi_ip', '192.168.137.233'))
     payload = json.dumps(body_in).encode('utf-8')
     try:
         req = urllib.request.Request(
@@ -731,6 +766,27 @@ def pi_config_update():
         return jsonify(data)
     except Exception as e:
         return jsonify({'success': False, 'error': f'Could not update Pi config at {pi_ip}:8001 ({e})'}), 503
+
+
+@app.route('/api/pi-servo', methods=['POST'])
+def pi_servo_control():
+    """Forwards 360-degree camera servo commands (toggle, step_left, step_right, stop, config) to the Pi."""
+    import urllib.request
+    body_in = request.get_json(silent=True) or {}
+    pi_ip = resolve_pi_ip(body_in.get('pi_ip', '192.168.137.233'))
+    payload = json.dumps(body_in).encode('utf-8')
+    try:
+        req = urllib.request.Request(
+            f'http://{pi_ip}:8001/servo',
+            data=payload,
+            headers={'Content-Type': 'application/json'},
+            method='POST'
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Could not reach Pi servo service at {pi_ip}:8001 ({e})'}), 503
 
 
 @app.route('/api/clear-all', methods=['POST'])
