@@ -491,8 +491,8 @@
         } else if (log.disease_label === 'Uncertain') {
             bar.className = 'progress-bar bg-warning';
             badge.className = 'badge bg-warning text-dark';
-            badge.textContent = 'UNCERTAIN / LOW CONFIDENCE';
-            document.getElementById('diagTreatmentNotes').textContent = 'Leaf image is unclear or out of focus. Move the camera closer to the leaf under steady lighting.';
+            badge.textContent = 'UNCERTAIN / UNSUPPORTED LEAF';
+            document.getElementById('diagTreatmentNotes').textContent = 'Scanned leaf does not match Potato, Tomato, or Cucumber (or image is unclear). Please scan a clear Potato, Tomato, or Cucumber leaf.';
         } else if (log.disease_label.includes('Healthy')) {
             bar.className = 'progress-bar bg-success';
             badge.className = 'badge bg-success';
